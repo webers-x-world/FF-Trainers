@@ -1,0 +1,10 @@
+{
+  "name": "FF Trainers",
+  "short_name": "FF Trainers",
+  "description": "Free Fire & Free Fire MAX tournaments",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#080808",
+  "theme_color": "#F00016",
+  "icons": [{ "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png" }, { "src": "/assets/logo.png", "sizes": "512x512", "type": "image/png" }]
+}
