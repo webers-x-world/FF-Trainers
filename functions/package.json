@@ -1,0 +1,17 @@
+{
+  "name": "fftrainers-functions",
+  "version": "1.0.0",
+  "private": true,
+  "description": "FF Trainers shared backend (Player Website + Controller)",
+  "main": "index.js",
+  "engines": { "node": "22" },
+  "scripts": {
+    "test": "node --test test/logic.test.js test/security.test.js",
+    "serve": "firebase emulators:start --only functions,firestore,auth",
+    "deploy": "firebase deploy --only functions"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.3.0"
+  }
+}
