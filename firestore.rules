@@ -1,0 +1,100 @@
+rules_version = '2';
+// FF Trainers Firestore rules.
+// Principle: clients can READ what they are entitled to; ALL important WRITES go through Cloud Functions
+// (which use the Admin SDK and bypass rules). The only client write allowed is marking own notifications read.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- helpers ----------
+    function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
+    function adminDoc() { return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data; }
+    function isStaff() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && adminDoc().active == true
+        && adminDoc().email == request.auth.token.email.lower();
+    }
+    function hasRole(roles) { return isStaff() && adminDoc().role in roles; }
+    function isOwner() { return hasRole(['owner']); }
+    function tournamentPublished(tid) {
+      return get(/databases/$(database)/documents/tournaments/$(tid)).data.published == true;
+    }
+
+    // ---------- identity ----------
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isStaff());
+      allow write: if false; // upsertProfile / syncAccess only
+    }
+    match /ffUids/{x}         { allow read, write: if false; }
+    match /admins/{uid}       { allow read: if signedIn() && (request.auth.uid == uid || isOwner()); allow write: if false; }
+    match /adminInvites/{e}   { allow read: if isOwner(); allow write: if false; }
+
+    // ---------- public tournament data ----------
+    match /tournaments/{tid} {
+      allow read: if resource.data.published == true || isStaff();
+      allow write: if false;
+    }
+    match /matches/{mid} {
+      allow read: if tournamentPublished(resource.data.tournamentId) || isStaff();
+      allow write: if false;
+    }
+    match /matchResults/{mid} {
+      allow read: if tournamentPublished(resource.data.tournamentId) || isStaff();
+      allow write: if false;
+    }
+    match /leaderboards/{tid} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /globalLeaderboard/{d} { allow read: if true; allow write: if false; }
+    match /announcements/{a}     { allow read: if true; allow write: if false; }
+    match /settings/{d}          { allow read: if d == 'public' || isStaff(); allow write: if false; }
+
+    // ---------- room credentials: only approved participants, only after release ----------
+    match /matchRooms/{mid} {
+      allow read: if hasRole(['owner', 'admin', 'moderator'])
+        || (signedIn()
+            && resource.data.released == true
+            && exists(/databases/$(database)/documents/registrations/$(resource.data.tournamentId + '_' + request.auth.uid))
+            && get(/databases/$(database)/documents/registrations/$(resource.data.tournamentId + '_' + request.auth.uid)).data.status == 'approved');
+      allow write: if false;
+    }
+
+    // ---------- player-owned data ----------
+    match /registrations/{rid} {
+      allow read: if signedIn() && (resource.data.uid == request.auth.uid || isStaff());
+      allow write: if false;
+    }
+    match /teams/{tid} {
+      allow read: if signedIn() && (request.auth.uid in resource.data.memberUids || isStaff());
+      allow write: if false;
+    }
+    match /teamMembers/{x} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+      allow write: if false;
+    }
+    match /payments/{oid} {
+      allow read: if signedIn() && (resource.data.uid == request.auth.uid || hasRole(['owner', 'admin', 'support']));
+      allow write: if false;
+    }
+    match /notifications/{nid} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+      // Only flip the `read` flag on your own notification.
+      allow update: if signedIn() && resource.data.uid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow create, delete: if false;
+    }
+    match /supportTickets/{id} {
+      allow read: if signedIn() && (resource.data.uid == request.auth.uid || isStaff());
+      allow write: if false;
+    }
+
+    // ---------- audit ----------
+    match /auditLogs/{id} {
+      allow read: if hasRole(['owner', 'admin']);
+      allow write: if false;
+    }
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}
